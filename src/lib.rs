@@ -218,6 +218,12 @@ fn get_hmac_msg<T: AsRef<[u8]>>(
     bytes: &[u8],
 ) -> Result<HmacSha1, Error> {
     let decoded = decode_secret(secret)?;
+    
+    // HMAC accepts a key of any length, so this needs a check of its own.
+    if decoded.is_empty() {
+        return Err(Error::EmptySecret);
+    }
+    
     let mut mac = HmacSha1::new_from_slice(&decoded[..])
         .map_err(|_e| Error::EmptySecret)?;
     
@@ -303,6 +309,12 @@ mod tests {
     #[test]
     fn offset_saturates() {
         assert_eq!(get_offset_timestamp(Some(i64::MIN)).unwrap(), 0);
+    }
+    
+    #[test]
+    fn empty_secret_is_an_error() {
+        assert!(matches!(generate_auth_code_for_time("", 1634603498), Err(Error::EmptySecret)));
+        assert!(matches!(generate_confirmation_key_for_time("", Tag::Allow, 1634603498), Err(Error::EmptySecret)));
     }
     
     #[test]
