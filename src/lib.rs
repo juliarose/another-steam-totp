@@ -218,6 +218,12 @@ fn get_hmac_msg<T: AsRef<[u8]>>(
     bytes: &[u8],
 ) -> Result<HmacSha1, Error> {
     let decoded = decode_secret(secret)?;
+    
+    // HMAC accepts a key of any length, so this needs a check of its own.
+    if decoded.is_empty() {
+        return Err(Error::EmptySecret);
+    }
+    
     let mut mac = HmacSha1::new_from_slice(&decoded[..])
         .map_err(|_e| Error::EmptySecret)?;
     
@@ -225,12 +231,12 @@ fn get_hmac_msg<T: AsRef<[u8]>>(
     Ok(mac)
 }
 
-/// Subtracts a signed integer from an unsigned integer, saturating at bounds.
-fn subtract_unsigned_signed(u: u64, i: i64) -> u64 {
+/// Adds a signed integer to an unsigned integer, saturating at bounds.
+fn add_unsigned_signed(u: u64, i: i64) -> u64 {
     if i >= 0 {
-        u.saturating_sub(i as u64)
+        u.saturating_add(i as u64)
     } else {
-        u.saturating_add((-i) as u64)
+        u.saturating_sub(i.unsigned_abs())
     }
 }
 
@@ -238,7 +244,8 @@ fn subtract_unsigned_signed(u: u64, i: i64) -> u64 {
 fn get_offset_timestamp(time_offset: Option<i64>) -> Result<u64, Error> {
     let current_timestamp = current_timestamp()?;
     let time_offset = time_offset.unwrap_or(0);
-    let timestamp = subtract_unsigned_signed(
+    // The offset is how far we are behind, so adding it gives the server's time.
+    let timestamp = add_unsigned_signed(
         current_timestamp,
         time_offset,
     );
@@ -280,6 +287,34 @@ mod tests {
         let code = generate_auth_code_for_time(shared_secret, timestamp).unwrap();
         
         assert_eq!(code, "2C5H2");
+    }
+    
+    #[test]
+    fn offset_is_added_to_the_system_time() {
+        // We are a minute behind Steam's servers, so their time is a minute later than ours.
+        let before = current_timestamp().unwrap();
+        let timestamp = get_offset_timestamp(Some(60)).unwrap();
+        let after = current_timestamp().unwrap();
+        
+        assert!((before + 60..=after + 60).contains(&timestamp));
+        
+        // We are a minute ahead.
+        let before = current_timestamp().unwrap();
+        let timestamp = get_offset_timestamp(Some(-60)).unwrap();
+        let after = current_timestamp().unwrap();
+        
+        assert!((before - 60..=after - 60).contains(&timestamp));
+    }
+    
+    #[test]
+    fn offset_saturates() {
+        assert_eq!(get_offset_timestamp(Some(i64::MIN)).unwrap(), 0);
+    }
+    
+    #[test]
+    fn empty_secret_is_an_error() {
+        assert!(matches!(generate_auth_code_for_time("", 1634603498), Err(Error::EmptySecret)));
+        assert!(matches!(generate_confirmation_key_for_time("", Tag::Allow, 1634603498), Err(Error::EmptySecret)));
     }
     
     #[test]
