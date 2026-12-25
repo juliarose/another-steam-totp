@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.3 (2026-12-25)
+
+### Fixed
+- Time offset calculation fixed to add, instead of subtract, the time offset returned from Steam's servers <https://github.com/juliarose/another-steam-totp/pull/2>.
+
 ## 0.4.2 (2025-07-24)
 
 ### Changed
